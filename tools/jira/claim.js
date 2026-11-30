@@ -95,9 +95,9 @@ function ciUnavailable(why) {
  * empty list, because an unknown result is not a negative one.
  * (`gh api` has no --repo flag: the repository is part of the endpoint path.)
  *
- * "In a check suite, GitHub limits the number of check runs with the same name to 1000.
- * Once these check runs exceed 1000, GitHub will start to automatically delete older
- * check runs." Source: GitHub Docs, check-runs endpoint.
+ * Documented limit of this endpoint (GitHub Docs, "List check runs for a Git reference"):
+ * "If there are more than 1000 check suites on a single git reference, this endpoint will
+ * limit check runs to the 1000 most recent check suites."
  *
  * The `filter` parameter accepts `latest` (default) and `all`; per the docs:
  * "Filters check runs by their completed_at timestamp. latest returns the most recent
