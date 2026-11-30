@@ -80,6 +80,8 @@ function exitJson(statusCode, body) {
 // ciCheck — mandatory check-runs gate
 // ==========================================================================
 
+// Documented max per_page for REST API endpoints is 100; exceeding it silently
+// drops to 100 with no error (docs: "Using pagination in the REST API").
 const CHECK_RUNS_PER_PAGE = 100;
 const CHECK_RUNS_MAX_PAGES = 50;
 
@@ -106,6 +108,7 @@ function ciUnavailable(why) {
  */
 export async function fetchCheckRunsForSha(sha, repo, env) {
   const all = [];
+  let lastTotalCount = null;
   for (let page = 1; page <= CHECK_RUNS_MAX_PAGES; page++) {
     const res = await ghSpawn(
       ['api', 'repos/' + repo + '/commits/' + sha + '/check-runs',
@@ -118,15 +121,26 @@ export async function fetchCheckRunsForSha(sha, repo, env) {
     if (Array.isArray(data)) return data; // already a flat list, nothing to page through
     if (!data || !Array.isArray(data.check_runs)) throw ciUnavailable('unexpected response');
     all.push(...data.check_runs);
-    if (typeof data.total_count !== 'number') {
+    // Short page: fewer items than requested means the API is done.
+    if (data.check_runs.length < CHECK_RUNS_PER_PAGE) {
+      // total_count that grew between pages means more items were added
+      // while fetching — we got everything the API is willing to serve now.
+      if (typeof data.total_count === 'number' && lastTotalCount !== null && data.total_count > lastTotalCount) {
+        return all;
+      }
+      // Otherwise: either total_count absent, stable, or shrank — if we're short, refuse.
+      if (typeof data.total_count === 'number' && all.length < data.total_count) {
+        throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
+      }
       return all;
     }
-    if (all.length >= data.total_count) {
+    if (typeof data.total_count !== 'number') {
       return all;
     }
     if (data.check_runs.length === 0) {
       throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
     }
+    lastTotalCount = data.total_count;
   }
   throw ciUnavailable('too many pages');
 }
