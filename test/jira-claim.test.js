@@ -3344,7 +3344,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()], failPage: 2,
       pages: [
-        { total_count: 2, check_runs: [UBUNTU] },
+        { total_count: 2, check_runs: [UBUNTU], next: true },
         { total_count: 2, check_runs: [WINDOWS] },
       ],
     }, adopt);
@@ -3418,9 +3418,8 @@ describe('claim.js — fix round 2', () => {
     return out;
   }
 
-  // AC2: two full pages (distinct names) + one short page → all items, 3 gh api requests
-  // Pages must have distinct names so that counting collected items proves all were fetched.
-  test('KAN-24 AC2: two full pages + short page → all items, 3 gh api requests', async () => {
+  // Pagination correctly follows rel="next" across multiple pages and collects all items.
+  test('KAN-24: two full pages + short page → all 201 items collected, 3 gh api requests', async () => {
     const fill1 = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
     // Page 2 must have different names to prove it was actually fetched
     const seen1 = new Set(fill1.map((r) => r.name));
@@ -3451,9 +3450,10 @@ describe('claim.js — fix round 2', () => {
     assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=3')).length === 1, 'page 3 called once');
   });
 
-  // AC3a: growth + short page with rel="next" → page 2 is fetched, collects enough → success.
-  // Old behavior would have stopped on the short page (fewer items) and thrown ciUnavailable.
-  test('KAN-24 AC3a: total_count grew but short page has enough items → success', async () => {
+  // Pagination continues across pages when total_count grows and short page still has enough.
+  // When total_count increases between pages but the short page has enough collected items,
+  // the code does not throw ciUnavailable.
+  test('KAN-24: total_count grew but short page has enough items → success', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
@@ -3466,8 +3466,8 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.readiness.ci, true);
   });
 
-  // Case A: total_count says stop but rel="next" says continue — proves pagination is driven by Link header, not total_count
-  test('KAN-24 case A: total_count reached + rel="next" → fetches page 2, combines items', async () => {
+  // Link header drives pagination even when total_count is already reached.
+  test('KAN-24: total_count reached + rel="next" → fetches page 2, combines items', async () => {
     // Page 1: 2 items, total_count=2 (all collected), but rel="next" present via next:true
     // Old code: 2 >= 2 → stops, returns 2 items without UBUNTU/WINDOWS
     // New code: rel="next" → fetches page 2, returns 4 items with UBUNTU/WINDOWS
@@ -3480,7 +3480,7 @@ describe('claim.js — fix round 2', () => {
         { total_count: 2, check_runs: [UBUNTU, WINDOWS] },
       ],
     }, adopt);
-    // Case A: pagination follows rel="next" even when total_count is reached
+    // Pagination follows rel="next" even when total_count is reached.
     // Old code: stops at page 1 (2 >= 2), returns 2 items without required checks → review_pending
     // New code: follows rel="next", gets page 2 → 4 items with required checks → awaiting_merge
     assert.strictEqual(res.status, 4);
@@ -3840,7 +3840,7 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.readiness.ci, true);
   });
 
-  test('pagination: multi-page (page 1 has 2, page 2 has 1) → collects all, succeeds', async () => {
+  test('pagination: multi-page collects all required checks from separate pages, succeeds', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [

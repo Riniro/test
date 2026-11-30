@@ -1724,6 +1724,34 @@ describe('pickup round 3', () => {
     assert.strictEqual(parseCheckRuns(null, req), 'pending');
   });
 
+  // ---- KAN-24 B: short page without rel="next", items < total_count → unavailable (R3 stub) ----
+
+  test('KAN-24 B: short page without rel="next", items < total_count → unavailable', async () => {
+    // Single page: 1 item but total_count=100, no Link header (no rel="next").
+    // The new claim.js sees a short page with no rel="next" and all.length < total_count,
+    // throws SOURCE_UNAVAILABLE which maps to code 4, reason "unavailable".
+    const res = await run({
+      awaiting: [issue('KAN-1', 'ai-awaiting-merge')],
+      list: { 'KAN-1': [MERGED('KAN-1', 11)] },
+      api: { pages: [{ total_count: 100, check_runs: [UBUNTU] }] },
+    });
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.reason, 'unavailable');
+    assert.strictEqual(res.out.work, false);
+  });
+
+  // Happy-path companion: full green answer still allows closing
+  test('KAN-24 B companion: all checks present, no shortage → closing allowed', async () => {
+    const res = await run({
+      awaiting: [issue('KAN-1', 'ai-awaiting-merge')],
+      list: { 'KAN-1': [MERGED('KAN-1', 11)] },
+      api: { pages: [{ total_count: 2, check_runs: [UBUNTU, WINDOWS] }] },
+    });
+    assert.strictEqual(res.status, 0);
+    assert.strictEqual(res.out.work, true);
+    assert.strictEqual(res.out.reason, 'closing');
+  });
+
   // ---- R6.1 — incomplete check-runs pagination must NOT allow closing ----------------------------------
 
   test('R6.1: incomplete answer (2 of 5, page 2 empty) → unavailable, not closing', async () => {
