@@ -108,7 +108,6 @@ function ciUnavailable(why) {
  */
 export async function fetchCheckRunsForSha(sha, repo, env) {
   const all = [];
-  let lastTotalCount = null;
   for (let page = 1; page <= CHECK_RUNS_MAX_PAGES; page++) {
     const res = await ghSpawn(
       ['api', 'repos/' + repo + '/commits/' + sha + '/check-runs',
@@ -123,24 +122,24 @@ export async function fetchCheckRunsForSha(sha, repo, env) {
     all.push(...data.check_runs);
     // Short page: fewer items than requested means the API is done.
     if (data.check_runs.length < CHECK_RUNS_PER_PAGE) {
-      // total_count that grew between pages means more items were added
-      // while fetching — we got everything the API is willing to serve now.
-      if (typeof data.total_count === 'number' && lastTotalCount !== null && data.total_count > lastTotalCount) {
+      // total_count absent or stable — we got everything the API is willing to serve now.
+      if (typeof data.total_count !== 'number') {
         return all;
       }
-      // Otherwise: either total_count absent, stable, or shrank — if we're short, refuse.
-      if (typeof data.total_count === 'number' && all.length < data.total_count) {
-        throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
+      // If we collected fewer items than total_count claims, the answer is incomplete.
+      if (all.length < data.total_count) {
+        throw ciUnavailable('short page before reading all ' + data.total_count + ' checks');
       }
       return all;
     }
+    // Full page without a numeric total_count — stop (nothing to page through).
     if (typeof data.total_count !== 'number') {
       return all;
     }
     if (data.check_runs.length === 0) {
       throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
     }
-    lastTotalCount = data.total_count;
+    // Full page: continue to the next page.
   }
   throw ciUnavailable('too many pages');
 }

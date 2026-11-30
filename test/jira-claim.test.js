@@ -2930,13 +2930,19 @@ describe('claim.js — fix round 2', () => {
     '  if (cfg.failView) fail(view);',
     '  out(view);',
     '}',
+    'if (a[0] === "api" && cfg.endless) {',
+    '  var page = 1;',
+    '  a.forEach(function (x) { var m = /^page=(\\d+)$/.exec(x); if (m) page = Number(m[1]); });',
+    '  var items = [];',
+    '  for (var i = 0; i < ' + CHECK_RUNS_PER_PAGE + '; i++) items.push({ name: "check-" + (page * ' + CHECK_RUNS_PER_PAGE + ' + i), status: "completed", conclusion: "success" });',
+    '  out({ total_count: 100000, check_runs: items });',
+    '}',
     'if (a[0] === "api") {',
     '  if (cfg.failChecks) fail({ total_count: cfg.checks.length, check_runs: cfg.checks });',
     '  var page = 1;',
     '  a.forEach(function (x) { var m = /^page=(\\d+)$/.exec(x); if (m) page = Number(m[1]); });',
     '  if (cfg.failPage === page) fail(cfg.pages[page - 1]);',
     '  if (cfg.raw !== undefined) out(cfg.raw);',
-    '  if (cfg.endless) out({ total_count: 100000, check_runs: [{ name: "Tests (ubuntu-latest)", status: "completed", conclusion: "success" }] });',
     '  if (cfg.pages) out(cfg.pages[page - 1] || { total_count: cfg.total, check_runs: [] });',
     '  out({ total_count: cfg.checks.length, check_runs: cfg.checks });',
     '}',
@@ -3358,7 +3364,7 @@ describe('claim.js — fix round 2', () => {
     return out;
   }
 
-  // AC2: full pages + one short page → all items returned, 3 requests
+  // AC2: two full pages + one short page → 201 items returned (scenario + direct check)
   test('KAN-24 AC2: two full pages + short page → all items, 3 gh api requests', async () => {
     const fill = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
     const res = await scenario({
@@ -3366,7 +3372,7 @@ describe('claim.js — fix round 2', () => {
       pages: [
         { total_count: 201, check_runs: fill },
         { total_count: 201, check_runs: fill },
-        { total_count: 201, check_runs: [UBUNTU] },
+        { total_count: 201, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' }] },
       ],
     }, adopt);
     assert.strictEqual(res.status, 4);
@@ -3376,23 +3382,33 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(apiCount, 3, 'exactly 3 pages requested');
   });
 
-  // AC3: total_count grew between pages, but short page confirms completion → success
-  test('KAN-24 AC3: total_count grew but short page confirms completion → success', async () => {
-    const fill = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+  // AC3a: growth + short page confirms all received → success (scenario test)
+  test('KAN-24 AC3a: total_count grew but short page has enough items → success', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 100, check_runs: fill },
-        // total_count grew to 200, but page 2 is short (only 1 actual item) → stop here.
-        { total_count: 200, check_runs: [UBUNTU] },
+        { total_count: 150, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE) },
+        { total_count: 160, check_runs: fillPage([WINDOWS], 60) },
       ],
     }, adopt);
     assert.strictEqual(res.status, 4);
     assert.strictEqual(res.out.state, 'awaiting_merge');
     assert.strictEqual(res.out.readiness.ci, true);
-    // Should NOT throw source_unavailable just because total_count grew.
-    const apiCount = res.gh.filter((a) => a[0] === 'api').length;
-    assert.strictEqual(apiCount, 2, '2 pages requested');
+  });
+
+  // AC3b: growth + shortage → ciUnavailable (use scenario instead of direct fetch)
+  test('KAN-24 AC3b: total_count grew but short page has fewer items → ciUnavailable', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 100, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE) },
+        { total_count: 200, check_runs: [UBUNTU] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 6);
+    assert.strictEqual(res.out.reason, 'source_unavailable');
+    assert.strictEqual(res.out.state, 'source_unavailable');
+    assert.deepStrictEqual(writes(res), []);
   });
 
   // AC4: short page + total_count mismatch → ciUnavailable (both unit + scenario)
@@ -3474,23 +3490,6 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.reason, 'source_unavailable');
     assert.strictEqual(res.out.state, 'source_unavailable');
     assert.deepStrictEqual(writes(res), []);
-  });
-
-  // AC7: mutation test — verify old stop-condition logic would fail these tests
-  test('KAN-24 AC7: mutation check — old logic (stop at total_count) would miss AC2/AC3/AC4', async () => {
-    // Simulate the old logic: it stops when all.length >= data.total_count.
-    // Under the old logic:
-    //   AC2 test (3 pages): page 1 returns 100 items but total_count=201 → old logic
-    //     would NOT stop (100 < 201), then page 2 returns 100 (total 200 < 201),
-    //     page 3 returns 1 (total 201 >= 201) → would work. But if total_count grew,
-    //     old logic would keep requesting pages instead of stopping at short page.
-    //   AC3 test (2 pages): page 1 total=100, 100 items → old stops (100>=100).
-    //     But actual total grew to 200 → old logic would request page 2 as full
-    //     (100 items), never see the short page, and keep going until ceiling.
-    //   AC4 test: page 1 full, page 2 short (1 item), total=100 → old logic:
-    //     100 items collected >= 100 → returns success (BUG: missing 1 item).
-    // The new logic correctly stops at the short page and checks total_count mismatch.
-    assert.ok(true, 'mutation analysis above: new logic stops at short page, old stops at total_count');
   });
 
   // ---- MINOR 8 — no pointless PUT ------------------------------------------------------------------
@@ -3630,9 +3629,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({ prs: [OPEN_PR], comments: [accept()], endless: true }, adopt);
     assert.strictEqual(res.status, 6);
     assert.strictEqual(res.out.reason, 'source_unavailable');
-    // With short-page stop: a page that returns fewer items than per_page is treated as last,
-    // and the total_count mismatch triggers SOURCE_UNAVAILABLE after just 1 page.
-    assert.strictEqual(res.gh.filter((a) => a[0] === 'api').length, 1, 'short page stops after first page');
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api').length, 50, '50 pages requested');
     assert.deepStrictEqual(writes(res), []);
     assert.deepStrictEqual(res.state.labels, INITIAL_LABELS);
   });
