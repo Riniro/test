@@ -3491,6 +3491,52 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1, 'page 2 called');
   });
 
+  // AC2 discrepancy: 200 items collected (total_count=200), but rel="next" still present
+  // → fetches page 3, proves pagination follows Link header, not total_count
+  test('KAN-24 AC2 discrepancy: total_count reached + rel="next" → fetches page 3', async () => {
+    const fill1 = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+    const seen1 = new Set(fill1.map((r) => r.name));
+    const fill2 = [];
+    for (let i = 0; i < CHECK_RUNS_PER_PAGE; i++) {
+      let name;
+      do { name = 'discrepancy-page2-' + i; } while (seen1.has(name));
+      fill2.push({ name: name, status: 'completed', conclusion: 'success' });
+    }
+    fillPageWithRequired(fill2, CHECK_RUNS_PER_PAGE);
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 200, check_runs: fill1, next: true },
+        { total_count: 200, check_runs: fill2, next: true },
+        { total_count: 200, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' },
+                                          { name: 'Tests (windows-latest)', status: 'completed', conclusion: 'success' }] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=3')).length, 1);
+  });
+
+  // AC3a discrepancy: 100 items on page 1 (total_count=100), rel="next" present → fetches page 2
+  // → proves pagination is Link-header driven even when all items from total_count are already seen
+  test('KAN-24 AC3a discrepancy: total_count=100 reached + rel="next" → fetches page 2', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 100, check_runs: fillPage([UBUNTU, WINDOWS], CHECK_RUNS_PER_PAGE), next: true },
+        { total_count: 100, check_runs: [UBUNTU, WINDOWS] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1);
+  });
+
   // AC3b: growth + shortage → ciUnavailable (use scenario instead of direct fetch)
   test('KAN-24 AC3b: total_count grew but short page has fewer items → ciUnavailable', async () => {
     const res = await scenario({
@@ -3507,6 +3553,7 @@ describe('claim.js — fix round 2', () => {
   });
 
   // AC4: short page + total_count mismatch → ciUnavailable (both unit + scenario)
+  // AC4a: pages passed via temp file — stub reads KAN24_PAGES as a path
   test('KAN-24 AC4a: short page with missing items → ciUnavailable (fetchCheckRunsForSha)', async () => {
     const allCheckRuns = [];
     for (let i = 0; i < 100; i++) {
@@ -3514,6 +3561,18 @@ describe('claim.js — fix round 2', () => {
     }
     const gh = mkTempDir('kan24-ac4a');
     const logPath = path.join(gh, 'gh-argv.jsonl');
+    // AC4a: write pages to a temp file; stub reads process.env.KAN24_PAGES as a file path
+    const pagesFile = path.join(gh, 'kan24-pages.json');
+    // allCheckRuns has 100 items (indices 0–99). Extend with more items so page 2 slice is non-empty.
+    const allExtended = allCheckRuns.slice();
+    for (let i = 100; i < 150; i++) {
+      allExtended.push({ name: 'run-' + i, status: 'completed', conclusion: 'success' });
+    }
+    const pages = [
+      { total_count: 200, check_runs: allExtended.slice(0, 100) },
+      { total_count: 200, check_runs: allExtended.slice(100, 150) },
+    ];
+    fs.writeFileSync(pagesFile, JSON.stringify(pages), 'utf8');
     fs.writeFileSync(path.join(gh, 'gh.js'), [
       'var fs = require("fs");',
       'var a = process.argv.slice(2);',
@@ -3546,12 +3605,8 @@ describe('claim.js — fix round 2', () => {
 
     // Page 1: full (100 items) with rel="next", page 2: short (50 items) with total_count=200
     // → code follows rel="next", fetches page 2, detects short page (50 < 100) + total_count mismatch (50 < 200) → ciUnavailable
-    const pages = [
-      { total_count: 200, check_runs: allCheckRuns.slice(0, 100) },
-      { total_count: 200, check_runs: allCheckRuns.slice(100, 150) },
-    ];
     try {
-      const env2 = { ...env, KAN24_PAGES: JSON.stringify(pages) };
+      const env2 = { ...env, KAN24_PAGES: pagesFile, GH_ARGV_LOG: logPath };
       const mod = await import('node:url');
       const { fetchCheckRunsForSha } = await import(mod.pathToFileURL(path.join(__dirname, '..', 'tools', 'jira', 'claim.js')).href);
       try {
@@ -3559,6 +3614,15 @@ describe('claim.js — fix round 2', () => {
         assert.fail('should have thrown ciUnavailable');
       } catch (err) {
         assert.strictEqual(err.code, 'SOURCE_UNAVAILABLE', 'expected SOURCE_UNAVAILABLE');
+        // Verify specific error message (not just err.code)
+        assert.ok(err.message.includes('short page before reading all'),
+          'error message should mention short page and total_count (got: ' + err.message + ')');
+        // Prove stub was called by reading gh-argv.jsonl
+        const argvs = fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean);
+        assert.ok(argvs.some((a) => { try { const p = JSON.parse(a); return p.includes && p.includes('page=1'); } catch { return false; } }),
+          'stub called for page=1');
+        assert.ok(argvs.some((a) => { try { const p = JSON.parse(a); return p.includes && p.includes('page=2'); } catch { return false; } }),
+          'stub called for page=2');
       }
     } finally {
       await cs();
