@@ -94,13 +94,22 @@ function ciUnavailable(why) {
  * failure of a mandatory source and throws SOURCE_UNAVAILABLE: it must never become an
  * empty list, because an unknown result is not a negative one.
  * (`gh api` has no --repo flag: the repository is part of the endpoint path.)
+ *
+ * Documented limit of this endpoint (GitHub Docs, "List check runs for a Git reference"):
+ * "If there are more than 1000 check suites on a single git reference, this endpoint will
+ * limit check runs to the 1000 most recent check suites."
+ *
+ * The `filter` parameter accepts `latest` (default) and `all`; per the docs:
+ * "Filters check runs by their completed_at timestamp. latest returns the most recent
+ * check runs." We pass `filter=latest` explicitly so behaviour does not depend on the
+ * server's default.
  */
 export async function fetchCheckRunsForSha(sha, repo, env) {
   const all = [];
   for (let page = 1; page <= CHECK_RUNS_MAX_PAGES; page++) {
     const res = await ghSpawn(
       ['api', 'repos/' + repo + '/commits/' + sha + '/check-runs',
-       '--method', 'GET', '-F', 'per_page=' + CHECK_RUNS_PER_PAGE, '-F', 'page=' + page],
+       '--method', 'GET', '-F', 'per_page=' + CHECK_RUNS_PER_PAGE, '-F', 'page=' + page, '-F', 'filter=latest'],
       env
     );
     if (res.status !== 0 || !res.stdout) throw ciUnavailable('gh api failed');
