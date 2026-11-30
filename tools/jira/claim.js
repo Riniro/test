@@ -166,9 +166,6 @@ export async function fetchCheckRunsForSha(sha, repo, env) {
     // (or total_count is zero), return what we have; otherwise the page
     // disappeared and the source misreported.
     if (data.check_runs.length === 0) {
-      if (all.length === 0 && typeof data.total_count !== 'number' && data.total_count > 0) {
-        throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
-      }
       if (typeof data.total_count === 'number' && all.length < data.total_count) {
         throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
       }
