@@ -92,6 +92,37 @@ function ciUnavailable(why) {
 }
 
 /**
+ * Parse the response from `gh api -i` into separate headers object and body string.
+ * `gh api -i` outputs headers (starting with "HTTP/"), then a blank line, then the JSON body.
+ * When headers are absent (e.g. stubs that don't support -i), the entire stdout is the body.
+ */
+function parseHeadersAndBody(stdout) {
+  const lines = stdout.split('\n');
+  const headers = {};
+  let i = 0;
+  // Check if the first non-empty line looks like an HTTP status line.
+  // If not, treat the entire output as the JSON body (backward compatibility with stubs).
+  if (i < lines.length && /^HTTP\/\d\.\d\s+\d/.test(lines[i])) {
+    i++;
+    // Parse header lines until blank line
+    while (i < lines.length && lines[i].trim() !== '') {
+      const match = lines[i].match(/^([^:]+):\s*(.*)/);
+      if (match) {
+        headers[match[1].toLowerCase()] = match[2].trim();
+      }
+      i++;
+    }
+    // Skip the blank line and join the rest as body
+    const bodyStart = (i < lines.length && lines[i].trim() === '') ? i + 1 : i;
+    const body = lines.slice(bodyStart).join('\n').trim();
+    return { headers, body };
+  }
+  // No HTTP headers — entire output is the body
+  const body = stdout.trim();
+  return { headers, body };
+}
+
+/**
  * The FULL set of check-runs of a SHA (every page). A failed or unreadable answer is a
  * failure of a mandatory source and throws SOURCE_UNAVAILABLE: it must never become an
  * empty list, because an unknown result is not a negative one.
@@ -105,41 +136,58 @@ function ciUnavailable(why) {
  * "Filters check runs by their completed_at timestamp. latest returns the most recent
  * check runs." We pass `filter=latest` explicitly so behaviour does not depend on the
  * server's default.
+ *
+ * Pagination is driven by the `Link` response header (per GitHub Docs,
+ * "Using pagination in the REST API"): each paginated response includes a `link`
+ * header with `rel="next"` referencing the following page.  A short page that
+ * still carries `rel="next"` means the API intends to serve more; only when
+ * `rel="next"` is absent do we stop.  When stopping, if the total items
+ * collected is less than `total_count`, the answer is incomplete and
+ * `SOURCE_UNAVAILABLE` is thrown.
  */
 export async function fetchCheckRunsForSha(sha, repo, env) {
   const all = [];
   for (let page = 1; page <= CHECK_RUNS_MAX_PAGES; page++) {
     const res = await ghSpawn(
       ['api', 'repos/' + repo + '/commits/' + sha + '/check-runs',
-       '--method', 'GET', '-F', 'per_page=' + CHECK_RUNS_PER_PAGE, '-F', 'page=' + page, '-F', 'filter=latest'],
+       '--method', 'GET', '-i',
+       '-F', 'per_page=' + CHECK_RUNS_PER_PAGE, '-F', 'page=' + page, '-F', 'filter=latest'],
       env
     );
-    if (res.status !== 0 || !res.stdout) throw ciUnavailable('gh api failed');
+    if (res.status !== 0) throw ciUnavailable('gh api failed');
+    const { headers, body } = parseHeadersAndBody(res.stdout || '');
+    if (!body) throw ciUnavailable('empty response');
     let data;
-    try { data = JSON.parse(res.stdout); } catch { throw ciUnavailable('unreadable response'); }
+    try { data = JSON.parse(body); } catch { throw ciUnavailable('unreadable response'); }
     if (Array.isArray(data)) return data; // already a flat list, nothing to page through
     if (!data || !Array.isArray(data.check_runs)) throw ciUnavailable('unexpected response');
     all.push(...data.check_runs);
-    // Short page: fewer items than requested means the API is done.
-    if (data.check_runs.length < CHECK_RUNS_PER_PAGE) {
-      // total_count absent or stable — we got everything the API is willing to serve now.
-      if (typeof data.total_count !== 'number') {
-        return all;
+    // An empty page means we've reached the end.  If we already have enough
+    // (or total_count is zero), return what we have; otherwise the page
+    // disappeared and the source misreported.
+    if (data.check_runs.length === 0) {
+      if (all.length === 0 && typeof data.total_count !== 'number' && data.total_count > 0) {
+        throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
       }
-      // If we collected fewer items than total_count claims, the answer is incomplete.
-      if (all.length < data.total_count) {
+      if (typeof data.total_count === 'number' && all.length < data.total_count) {
+        throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
+      }
+      return all;
+    }
+    // Check the Link header for rel="next" to decide whether to continue.
+    // Per GitHub Docs: "Using pagination in the REST API", the link header
+    // uses the format: <URL>; rel="next"
+    const linkHeader = headers['link'] || '';
+    const hasNext = /rel="next"/i.test(linkHeader);
+    if (!hasNext) {
+      // No more pages.  If total_count is present and we collected fewer
+      // items, the answer is incomplete.
+      if (typeof data.total_count === 'number' && all.length < data.total_count) {
         throw ciUnavailable('short page before reading all ' + data.total_count + ' checks');
       }
       return all;
     }
-    // Full page without a numeric total_count — stop (nothing to page through).
-    if (typeof data.total_count !== 'number') {
-      return all;
-    }
-    if (data.check_runs.length === 0) {
-      throw ciUnavailable('empty page before reading all ' + data.total_count + ' checks');
-    }
-    // Full page: continue to the next page.
+    // Rel="next" present: continue to the next page.
   }
   throw ciUnavailable('too many pages');
 }
