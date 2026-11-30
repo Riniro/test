@@ -1496,7 +1496,8 @@ describe('pickup round 3', () => {
     'const a = process.argv.slice(2);',
     'fs.appendFileSync(process.env.PQ_LOG, JSON.stringify(a) + "\\n");',
     'const cfg = JSON.parse(fs.readFileSync(process.env.PQ_CFG, "utf8"));',
-    'const out = (x) => { process.stdout.write(typeof x === "string" ? x : JSON.stringify(x)); process.exit(0); };',
+    'var printHeaders = a.includes("-i") || a.includes("--include");',
+    'function out(x) { var b = typeof x === "string" ? x : JSON.stringify(x); if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); } process.stdout.write(b); process.exit(0); };',
     'if (a[0] === "pr" && a[1] === "list") {',
     '  if (cfg.listFail) process.exit(1);',
     '  const v = (cfg.list || {})[a[a.indexOf("--search") + 1]];',
@@ -1721,6 +1722,34 @@ describe('pickup round 3', () => {
     assert.strictEqual(parseCheckRuns([ok('x')], req), 'pending');
     assert.strictEqual(parseCheckRuns([], req), 'pending');
     assert.strictEqual(parseCheckRuns(null, req), 'pending');
+  });
+
+  // ---- KAN-24 B: short page without rel="next", items < total_count → unavailable (R3 stub) ----
+
+  test('KAN-24 B: short page without rel="next", items < total_count → unavailable', async () => {
+    // Single page: 1 item but total_count=100, no Link header (no rel="next").
+    // The new claim.js sees a short page with no rel="next" and all.length < total_count,
+    // throws SOURCE_UNAVAILABLE which maps to code 4, reason "unavailable".
+    const res = await run({
+      awaiting: [issue('KAN-1', 'ai-awaiting-merge')],
+      list: { 'KAN-1': [MERGED('KAN-1', 11)] },
+      api: { pages: [{ total_count: 100, check_runs: [UBUNTU] }] },
+    });
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.reason, 'unavailable');
+    assert.strictEqual(res.out.work, false);
+  });
+
+  // Happy-path companion: full green answer still allows closing
+  test('KAN-24 B companion: all checks present, no shortage → closing allowed', async () => {
+    const res = await run({
+      awaiting: [issue('KAN-1', 'ai-awaiting-merge')],
+      list: { 'KAN-1': [MERGED('KAN-1', 11)] },
+      api: { pages: [{ total_count: 2, check_runs: [UBUNTU, WINDOWS] }] },
+    });
+    assert.strictEqual(res.status, 0);
+    assert.strictEqual(res.out.work, true);
+    assert.strictEqual(res.out.reason, 'closing');
   });
 
   // ---- R6.1 — incomplete check-runs pagination must NOT allow closing ----------------------------------

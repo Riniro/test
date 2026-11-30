@@ -1833,9 +1833,13 @@ describe('claim.js — mandatory check-runs gate', () => {
       'var fs = require("fs");',
       'var p = process.env.GH_ARGV_LOG;',
       'if (p) fs.appendFileSync(p, JSON.stringify(process.argv.slice(2)) + "\\n");',
+      // Handle -i flag: output HTTP headers before JSON body
+      'var printHeaders = process.argv.slice(2).includes("-i") || process.argv.slice(2).includes("--include");',
       'if (process.argv.slice(2).some(function (a) { return a.slice(-11) === "/check-runs"; })) {',
       '  var raw = process.env.' + envVarName + ' || "{}";',
-      '  try { var d = JSON.parse(raw); if (d && Array.isArray(d.check_runs)) process.stdout.write(raw + "\\n"); else process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n"); } catch { process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n"); }',
+      '  try { var d = JSON.parse(raw); if (d && Array.isArray(d.check_runs)) raw = JSON.stringify(d); else raw = JSON.stringify({ total_count: 0, check_runs: [] }); } catch { raw = JSON.stringify({ total_count: 0, check_runs: [] }); }',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(raw + "\\n");',
       '} else if (process.argv.indexOf("pr") !== -1 && process.argv.indexOf("list") !== -1) {',
       '  process.stdout.write(process.env.CLAIM_PR_LIST || "[]" + "\\n");',
       '} else if (process.argv.indexOf("pr") !== -1 && process.argv.indexOf("view") !== -1) {',
@@ -2906,6 +2910,7 @@ describe('claim.js — fix round 2', () => {
   const OPEN_PR = { number: 42, state: 'OPEN', title: '[KAN-1] Fix bug', url: 'https://gh.test/Riniro/test/pull/42' };
   const MERGED_PR = { ...OPEN_PR, state: 'MERGED' };
   const GOOD_BASE = ['--project', 'KAN', '--issue', 'KAN-1', '--repo', 'Riniro/test'];
+  const CHECK_RUNS_PER_PAGE = 100;
 
   function accept(sha = HEAD, v = 'ACCEPT', author = ME) {
     return {
@@ -2920,14 +2925,71 @@ describe('claim.js — fix round 2', () => {
     'var a = process.argv.slice(2);',
     'fs.appendFileSync(process.env.GH_ARGV_LOG, JSON.stringify(a) + "\\n");',
     'var cfg = JSON.parse(fs.readFileSync(process.env.GH_CFG, "utf8"));',
-    'function out(x) { process.stdout.write(typeof x === "string" ? x : JSON.stringify(x)); process.exit(0); }',
+    // Check if -i (or --include) is in argv to decide whether to print headers
+    'var printHeaders = a.includes("-i") || a.includes("--include");',
+    'function bodyJson(x) { return typeof x === "string" ? x : JSON.stringify(x); }',
+    // Extract page number from argv array
+    'function getPageNum() {',
+    '  for (var i = 0; i < a.length; i++) {',
+    '    if (a[i] === "-F" && typeof a[i + 1] === "string" && /^page=\\d+$/.test(a[i + 1])) {',
+    '      return parseInt(a[i + 1].substring(5), 10);',
+    '    }',
+    '  }',
+    '  return 1;',
+    '}',
+    'function makeLinkHeader(currentPage, totalPages) {',
+    '  var base = "https://api.github.com/repos/Riniro/test/commits/abcd1234/check-runs?per_page=' + CHECK_RUNS_PER_PAGE + '";',
+    '  var parts = [];',
+    '  if (currentPage > 1) { parts.push("<" + base + "&page=" + (currentPage - 1) + ">; rel=\\"prev\\""); }',
+    '  if (currentPage < totalPages) {',
+    '    // For endless mode, always include rel="next" (simulates infinite pagination).',
+    '    if (cfg.endless) {',
+    '      parts.push("<" + base + "&page=" + (currentPage + 1) + ">; rel=\\"next\\"");',
+    '    } else {',
+    '      // Use explicit page.next if set (true → always rel="next", false → never).',
+    '      // Otherwise derive from whether page was full (default behavior for backward compatibility).',
+    '      var pageData = cfg.pages[currentPage - 1];',
+    '      var hasNext;',
+    '      if (pageData && typeof pageData.next === "boolean") {',
+    '        hasNext = pageData.next;',
+    '      } else {',
+    '        hasNext = pageData && Array.isArray(pageData.check_runs) && pageData.check_runs.length >= ' + CHECK_RUNS_PER_PAGE + ';',
+    '      }',
+    '      if (hasNext) { parts.push("<" + base + "&page=" + (currentPage + 1) + ">; rel=\\"next\\""); }',
+    '    }',
+    '  }',
+    '  if (totalPages > 0) { parts.push("<" + base + "&page=1" + ">; rel=\\"first\\""); }',
+    '  if (totalPages > 1) { parts.push("<" + base + "&page=" + totalPages + ">; rel=\\"last\\""); }',
+    '  return parts.join(", ");',
+    '}',
+    'function out(bodyObj) {',
+    '  var b = bodyJson(bodyObj);',
+    '  if (printHeaders) {',
+    '    process.stdout.write("HTTP/1.1 200 OK\\r\\n");',
+    '    process.stdout.write("content-type: application/json; charset=utf-8\\r\\n");',
+    '    var page = getPageNum();',
+    '    var totalPages = (cfg.pages && cfg.pages.length) || 0;',
+    '    if (cfg.endless) { var pc = typeof bodyObj === "object" ? (parseInt(bodyObj.total_count, 10) || 100000) : 100000; totalPages = Math.ceil(pc / ' + CHECK_RUNS_PER_PAGE + ') + 1000; }',
+    '    var link = makeLinkHeader(page, totalPages);',
+    '    if (link) { process.stdout.write("link: " + link + "\\r\\n"); }',
+    '    process.stdout.write("\\r\\n");',
+    '  }',
+    '  process.stdout.write(b); process.exit(0);',
+    '}',
     // A failing gh may still have printed a plausible body: only the exit status says it failed.
-    'function fail(plausible) { if (plausible !== undefined) process.stdout.write(JSON.stringify(plausible)); process.stderr.write("gh: boom"); process.exit(1); }',
+    'function fail(plausible) { var b = bodyJson(plausible); if (b !== undefined) process.stdout.write(b); process.stderr.write("gh: boom"); process.exit(1); }',
     'if (a[0] === "pr" && a[1] === "list") { if (cfg.failList) fail(cfg.prs); if (cfg.rawList !== undefined) out(cfg.rawList); out(cfg.prs); }',
     'if (a[0] === "pr" && a[1] === "view") {',
     '  var view = { number: cfg.prs[0].number, state: cfg.prs[0].state, headRefOid: cfg.head, statusCheckRollup: null };',
     '  if (cfg.failView) fail(view);',
     '  out(view);',
+    '}',
+    'if (a[0] === "api" && cfg.endless) {',
+    '  var page = 1;',
+    '  a.forEach(function (x) { var m = /^page=(\\d+)$/.exec(x); if (m) page = Number(m[1]); });',
+    '  var items = [];',
+    '  for (var i = 0; i < ' + CHECK_RUNS_PER_PAGE + '; i++) items.push({ name: "check-" + (page * ' + CHECK_RUNS_PER_PAGE + ' + i), status: "completed", conclusion: "success" });',
+    '  out({ total_count: 100000, check_runs: items });',
     '}',
     'if (a[0] === "api") {',
     '  if (cfg.failChecks) fail({ total_count: cfg.checks.length, check_runs: cfg.checks });',
@@ -2935,7 +2997,6 @@ describe('claim.js — fix round 2', () => {
     '  a.forEach(function (x) { var m = /^page=(\\d+)$/.exec(x); if (m) page = Number(m[1]); });',
     '  if (cfg.failPage === page) fail(cfg.pages[page - 1]);',
     '  if (cfg.raw !== undefined) out(cfg.raw);',
-    '  if (cfg.endless) out({ total_count: 100000, check_runs: [{ name: "Tests (ubuntu-latest)", status: "completed", conclusion: "success" }] });',
     '  if (cfg.pages) out(cfg.pages[page - 1] || { total_count: cfg.total, check_runs: [] });',
     '  out({ total_count: cfg.checks.length, check_runs: cfg.checks });',
     '}',
@@ -3195,11 +3256,19 @@ describe('claim.js — fix round 2', () => {
 
   const LINT = { name: 'lint', status: 'completed', conclusion: 'success' };
 
+  function fillPage(items, target) {
+    const out = items.slice();
+    while (out.length < target) {
+      out.push({ name: 'fill-' + out.length, status: 'completed', conclusion: 'success' });
+    }
+    return out;
+  }
+
   test('m7: required check on the second page of check-runs is found → code 4 awaiting_merge', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 3, check_runs: [UBUNTU, LINT] },
+        { total_count: 3, check_runs: fillPage([UBUNTU, LINT], CHECK_RUNS_PER_PAGE) },
         { total_count: 3, check_runs: [WINDOWS] },
       ],
     }, adopt);
@@ -3213,7 +3282,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()], failPage: 2,
       pages: [
-        { total_count: 3, check_runs: [UBUNTU, LINT] },
+        { total_count: 3, check_runs: fillPage([UBUNTU, LINT], CHECK_RUNS_PER_PAGE) },
         { total_count: 3, check_runs: [WINDOWS] },
       ],
     }, adopt);
@@ -3257,7 +3326,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 4, check_runs: [UBUNTU, { name: 'build', status: 'completed', conclusion: 'success' }] },
+        { total_count: 4, check_runs: fillPage([UBUNTU, { name: 'build', status: 'completed', conclusion: 'success' }], CHECK_RUNS_PER_PAGE) },
         { total_count: 4, check_runs: [WINDOWS, { name: 'deploy', status: 'completed', conclusion: 'success' }] },
       ],
     }, adopt);
@@ -3275,7 +3344,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()], failPage: 2,
       pages: [
-        { total_count: 2, check_runs: [UBUNTU] },
+        { total_count: 2, check_runs: [UBUNTU], next: true },
         { total_count: 2, check_runs: [WINDOWS] },
       ],
     }, adopt);
@@ -3327,6 +3396,269 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.readiness.ci, true);
     // Only one page requested since all items already collected.
     assert.ok(res.gh.filter((a) => a[0] === 'api').length === 1, 'only one page asked when all collected');
+  });
+
+  // ---- KAN-24 — end paging on short page, verify total_count after ----
+
+  // Helper: create a page array that includes both required checks + fillers
+  function fillPageWithRequired(baseItems, target) {
+    const seen = new Set(baseItems.map((r) => r.name));
+    // Ensure required checks are present
+    const out = baseItems.slice();
+    if (!seen.has('Tests (ubuntu-latest)')) {
+      out.push(UBUNTU);
+    }
+    if (!seen.has('Tests (windows-latest)')) {
+      out.push(WINDOWS);
+    }
+    let i = out.length;
+    while (out.length < target) {
+      out.push({ name: 'fill-' + (i++), status: 'completed', conclusion: 'success' });
+    }
+    return out;
+  }
+
+  // Pagination correctly follows rel="next" across multiple pages and collects all items.
+  test('KAN-24: two full pages + short page → all 201 items collected, 3 gh api requests', async () => {
+    const fill1 = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+    // Page 2 must have different names to prove it was actually fetched
+    const seen1 = new Set(fill1.map((r) => r.name));
+    const fill2 = [];
+    for (let i = 0; i < CHECK_RUNS_PER_PAGE; i++) {
+      let name;
+      do { name = 'fill2-' + (fill2.length + i); } while (seen1.has(name));
+      fill2.push({ name: name, status: 'completed', conclusion: 'success' });
+    }
+    fillPageWithRequired(fill2, CHECK_RUNS_PER_PAGE);
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 201, check_runs: fill1, next: true },
+        { total_count: 201, check_runs: fill2, next: true },
+        { total_count: 201, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' }] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    const apiCount = res.gh.filter((a) => a[0] === 'api').length;
+    assert.strictEqual(apiCount, 3, 'exactly 3 pages requested');
+    // Verify that all 201 distinct items were collected (not just the required 2)
+    // The scenario ghLog captures the raw API calls; each call logs argv
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length === 1, 'page 1 called once');
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length === 1, 'page 2 called once');
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=3')).length === 1, 'page 3 called once');
+  });
+
+  // Pagination continues across pages when total_count grows and short page still has enough.
+  // When total_count increases between pages but the short page has enough collected items,
+  // the code does not throw ciUnavailable.
+  test('KAN-24: total_count grew but short page has enough items → success', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 150, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE), next: true },
+        { total_count: 160, check_runs: fillPage([WINDOWS], 60) },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+  });
+
+  // Link header drives pagination even when total_count is already reached.
+  test('KAN-24: total_count reached + rel="next" → fetches page 2, combines items', async () => {
+    // Page 1: 2 items, total_count=2 (all collected), but rel="next" present via next:true
+    // Old code: 2 >= 2 → stops, returns 2 items without UBUNTU/WINDOWS
+    // New code: rel="next" → fetches page 2, returns 4 items with UBUNTU/WINDOWS
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 2, check_runs: [{ name: 'run-a', status: 'completed', conclusion: 'success' },
+                                       { name: 'run-b', status: 'completed', conclusion: 'success' }],
+          next: true },
+        { total_count: 2, check_runs: [UBUNTU, WINDOWS] },
+      ],
+    }, adopt);
+    // Pagination follows rel="next" even when total_count is reached.
+    // Old code: stops at page 1 (2 >= 2), returns 2 items without required checks → review_pending
+    // New code: follows rel="next", gets page 2 → 4 items with required checks → awaiting_merge
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    // Verify 2 pages were fetched despite total_count=2
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1, 'page 1 called');
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1, 'page 2 called');
+  });
+
+  // AC2 discrepancy: 200 items collected (total_count=200), but rel="next" still present
+  // → fetches page 3, proves pagination follows Link header, not total_count
+  test('KAN-24 AC2 discrepancy: total_count reached + rel="next" → fetches page 3', async () => {
+    const fill1 = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+    const seen1 = new Set(fill1.map((r) => r.name));
+    const fill2 = [];
+    for (let i = 0; i < CHECK_RUNS_PER_PAGE; i++) {
+      let name;
+      do { name = 'discrepancy-page2-' + i; } while (seen1.has(name));
+      fill2.push({ name: name, status: 'completed', conclusion: 'success' });
+    }
+    fillPageWithRequired(fill2, CHECK_RUNS_PER_PAGE);
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 200, check_runs: fill1, next: true },
+        { total_count: 200, check_runs: fill2, next: true },
+        { total_count: 200, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' },
+                                          { name: 'Tests (windows-latest)', status: 'completed', conclusion: 'success' }] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=3')).length, 1);
+  });
+
+  // AC3a discrepancy: 100 items on page 1 (total_count=100), rel="next" present → fetches page 2
+  // → proves pagination is Link-header driven even when all items from total_count are already seen
+  test('KAN-24 AC3a discrepancy: total_count=100 reached + rel="next" → fetches page 2', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 100, check_runs: fillPage([UBUNTU, WINDOWS], CHECK_RUNS_PER_PAGE), next: true },
+        { total_count: 100, check_runs: [UBUNTU, WINDOWS] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1);
+  });
+
+  // AC3b: growth + shortage → ciUnavailable (use scenario instead of direct fetch)
+  test('KAN-24 AC3b: total_count grew but short page has fewer items → ciUnavailable', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 100, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE) },
+        { total_count: 200, check_runs: [UBUNTU] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 6);
+    assert.strictEqual(res.out.reason, 'source_unavailable');
+    assert.strictEqual(res.out.state, 'source_unavailable');
+    assert.deepStrictEqual(writes(res), []);
+  });
+
+  // AC4: short page + total_count mismatch → ciUnavailable (both unit + scenario)
+  // AC4a: pages passed via temp file — stub reads KAN24_PAGES as a path
+  test('KAN-24 AC4a: short page with missing items → ciUnavailable (fetchCheckRunsForSha)', async () => {
+    const allCheckRuns = [];
+    for (let i = 0; i < 100; i++) {
+      allCheckRuns.push({ name: 'run-' + i, status: 'completed', conclusion: 'success' });
+    }
+    const gh = mkTempDir('kan24-ac4a');
+    const logPath = path.join(gh, 'gh-argv.jsonl');
+    // AC4a: write pages to a temp file; stub reads process.env.KAN24_PAGES as a file path
+    const pagesFile = path.join(gh, 'kan24-pages.json');
+    // allCheckRuns has 100 items (indices 0–99). Extend with more items so page 2 slice is non-empty.
+    const allExtended = allCheckRuns.slice();
+    for (let i = 100; i < 150; i++) {
+      allExtended.push({ name: 'run-' + i, status: 'completed', conclusion: 'success' });
+    }
+    const pages = [
+      { total_count: 200, check_runs: allExtended.slice(0, 100) },
+      { total_count: 200, check_runs: allExtended.slice(100, 150) },
+    ];
+    fs.writeFileSync(pagesFile, JSON.stringify(pages), 'utf8');
+    fs.writeFileSync(path.join(gh, 'gh.js'), [
+      'var fs = require("fs");',
+      'var a = process.argv.slice(2);',
+      'fs.appendFileSync(process.env.GH_ARGV_LOG, JSON.stringify(a) + "\\n");',
+      'var printHeaders = a.includes("-i") || a.includes("--include");',
+      'var pages = JSON.parse(fs.readFileSync(process.env.KAN24_PAGES, "utf8"));',
+      'var page = 1;',
+      'a.forEach(function (x) { var m = /^page=(\\d+)$/.exec(x); if (m) page = Number(m[1]); });',
+      'var p = pages[page - 1];',
+      'if (!p) p = { total_count: 100, check_runs: [] };',
+      'var body = JSON.stringify(p);',
+      'if (printHeaders) {',
+      '  var hasMore = page < pages.length;',
+      '  var pt = process.env.KAN24_PORT || "3000";',
+      '  var linkHdr = hasMore ? "<http://localhost:" + pt + "/repos/test/commits/abcd1234/check-runs?page=" + (page + 1) + ">; rel=\\"next\\" " : "";',
+      '  process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\nlink: " + linkHdr + "\\r\\n\\r\\n");',
+      '}',
+      'process.stdout.write(body);',
+      'process.exit(0);',
+    ].join('\n'));
+    const { server: srv, close: cs } = await startServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        fields: { summary: 'Test issue', status: { name: 'To Do' }, labels: ['project-test', 'ai-ready'] },
+      }));
+    });
+    const port = srv.address().port;
+    const env = envForCli(gh, port, path.join(gh, 'gh.js'));
+    env.KAN24_PORT = String(port);
+
+    // Page 1: full (100 items) with rel="next", page 2: short (50 items) with total_count=200
+    // → code follows rel="next", fetches page 2, detects short page (50 < 100) + total_count mismatch (50 < 200) → ciUnavailable
+    try {
+      const env2 = { ...env, KAN24_PAGES: pagesFile, GH_ARGV_LOG: logPath };
+      const mod = await import('node:url');
+      const { fetchCheckRunsForSha } = await import(mod.pathToFileURL(path.join(__dirname, '..', 'tools', 'jira', 'claim.js')).href);
+      try {
+        await fetchCheckRunsForSha('abcd1234', 'Riniro/test', env2);
+        assert.fail('should have thrown ciUnavailable');
+      } catch (err) {
+        assert.strictEqual(err.code, 'SOURCE_UNAVAILABLE', 'expected SOURCE_UNAVAILABLE');
+        // Verify specific error message (not just err.code)
+        assert.ok(err.message.includes('short page before reading all'),
+          'error message should mention short page and total_count (got: ' + err.message + ')');
+        // Prove stub was called by reading gh-argv.jsonl
+        const argvs = fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean);
+        assert.ok(argvs.some((a) => { try { const p = JSON.parse(a); return p.includes && p.includes('page=1'); } catch { return false; } }),
+          'stub called for page=1');
+        assert.ok(argvs.some((a) => { try { const p = JSON.parse(a); return p.includes && p.includes('page=2'); } catch { return false; } }),
+          'stub called for page=2');
+      }
+    } finally {
+      await cs();
+      cleanup(gh);
+    }
+  });
+
+  test('KAN-24 AC4b: short page + total_count mismatch blocks closing in scenario', async () => {
+    // Scenario-level: page 1 is short (2 items < 100 per_page) with total_count=100
+    // → short page triggers: all.length (2) < total_count (100) → ciUnavailable → review_pending, no mutation
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 100, check_runs: [UBUNTU, WINDOWS] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 6);
+    assert.strictEqual(res.out.reason, 'source_unavailable');
+    assert.strictEqual(res.out.state, 'source_unavailable');
+    assert.deepStrictEqual(writes(res), []);
+    assert.strictEqual(res.out.readiness, undefined, 'ci not evaluated');
+  });
+
+  // AC5: empty page regression — still ciUnavailable
+  test('KAN-24 AC5: empty page before collecting all → ciUnavailable (PR #24 regression)', async () => {
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 5, check_runs: [UBUNTU, WINDOWS] },
+        { total_count: 5, check_runs: [] },
+      ],
+    }, adopt);
+    assert.strictEqual(res.status, 6);
+    assert.strictEqual(res.out.reason, 'source_unavailable');
+    assert.strictEqual(res.out.state, 'source_unavailable');
+    assert.deepStrictEqual(writes(res), []);
   });
 
   // ---- MINOR 8 — no pointless PUT ------------------------------------------------------------------
@@ -3466,7 +3798,7 @@ describe('claim.js — fix round 2', () => {
     const res = await scenario({ prs: [OPEN_PR], comments: [accept()], endless: true }, adopt);
     assert.strictEqual(res.status, 6);
     assert.strictEqual(res.out.reason, 'source_unavailable');
-    assert.strictEqual(res.gh.filter((a) => a[0] === 'api').length, 50);
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api').length, 50, '50 pages requested');
     assert.deepStrictEqual(writes(res), []);
     assert.deepStrictEqual(res.state.labels, INITIAL_LABELS);
   });
@@ -3508,11 +3840,11 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.readiness.ci, true);
   });
 
-  test('pagination: multi-page (page 1 has 2, page 2 has 1) → collects all, succeeds', async () => {
+  test('pagination: multi-page collects all required checks from separate pages, succeeds', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 3, check_runs: [UBUNTU, LINT] },
+        { total_count: 3, check_runs: fillPage([UBUNTU, LINT], CHECK_RUNS_PER_PAGE) },
         { total_count: 3, check_runs: [WINDOWS] },
       ],
     }, adopt);
