@@ -1236,7 +1236,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -1323,7 +1327,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -1405,7 +1413,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -1486,7 +1498,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -1571,7 +1587,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -1656,7 +1676,11 @@ describe('claim.js CLI', () => {
       '    statusCheckRollup: null',
       '  }) + "\\n");',
       '} else if (process.argv[2] === "api") {',
-      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }) + "\\n");',
+      '  var a = process.argv.slice(2);',
+      '  var printHeaders = a.includes("-i") || a.includes("--include");',
+      '  var body = JSON.stringify({ total_count: 0, check_runs: [] });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
       '}',
       'process.exit(0);',
     ].join(''));
@@ -2339,12 +2363,15 @@ describe('claim.js — mandatory check-runs gate', () => {
       'var fs = require("fs");',
       'var st = JSON.parse(fs.readFileSync(process.env.GH_STATE_FILE, "utf8"));',
       'var a = process.argv.slice(2);',
+      'var printHeaders = a.includes("-i") || a.includes("--include");',
       'if (a[0] === "pr" && a[1] === "list") {',
       '  process.stdout.write(JSON.stringify([{ number: 42, state: st.prState, title: "[KAN-1] Fix bug", url: "https://gh.test/Riniro/test/pull/42" }]));',
       '} else if (a[0] === "pr" && a[1] === "view") {',
       '  process.stdout.write(JSON.stringify({ number: 42, state: st.prState, headRefOid: "' + HEAD_SHA + '", statusCheckRollup: null }));',
       '} else if (a[0] === "api" && a[1].slice(-11) === "/check-runs") {',
-      '  process.stdout.write(JSON.stringify({ total_count: st.checkRuns.total_count, check_runs: st.checkRuns.check_runs }));',
+      '  var body = JSON.stringify({ total_count: st.checkRuns.total_count, check_runs: st.checkRuns.check_runs });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body);',
       '} else {',
       '  process.stdout.write("[]");',
       '}',
@@ -4200,5 +4227,111 @@ describe('allRequiredChecksGreen — duplicate check-run names (KAN-22)', () => 
       { name: 'TESTS (UBUNTU-LATEST)', status: 'completed', conclusion: 'success' },
     ];
     assert.strictEqual(allRequiredChecksGreen(runs, REQUIRED_UB), false);
+  });
+});
+
+// ==========================================================================
+// KAN-25: parseHeadersAndBody — missing HTTP status line → SOURCE_UNAVAILABLE
+// ==========================================================================
+
+describe('KAN-25: parseHeadersAndBody status line', () => {
+  // We test parseHeadersAndBody and fetchCheckRunsForSha indirectly via the
+  // scenario helper that runs claim.js as a child process with gh stubs.
+
+  // T1: response without HTTP status line → ciUnavailable, list not returned
+  test('T1: response without status line → SOURCE_UNAVAILABLE, list not returned', async () => {
+    const dir = mkTempDir('kan25-t1');
+    const stubPath = path.join(dir, 'gh.js');
+    // Stub mimics a pre-kb -i response (body only, no status line).
+    fs.writeFileSync(stubPath, [
+      'var fs = require("fs");',
+      'var a = process.argv.slice(2);',
+      'if (a[0] === "pr" && a[1] === "list") {',
+      '  process.stdout.write(JSON.stringify([{ number: 42, state: "OPEN", title: "[KAN-1] Fix bug", url: "https://gh.test/Riniro/test/pull/42" }]));',
+      '} else if (a[0] === "pr" && a[1] === "view") {',
+      '  process.stdout.write(JSON.stringify({ number: 42, state: "OPEN", headRefOid: "abcdef0123456789abcdef0123456789abcdef01", statusCheckRollup: null }));',
+      '} else if (a[0] === "api") {',
+      '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] }));',
+      '} else {',
+      '  process.stdout.write("[]");',
+      '}',
+      'process.exit(0);',
+    ].join('\n'));
+    const jiraDir = mkTempDir('kan25-t1j');
+    const sd = mkTempDir('kan25-t1s');
+    const { server: srv, close } = await startServer(async (req, res) => {
+      if (req.url.endsWith('/myself')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ accountId: 'gate123' })); return; }
+      if (req.url.endsWith('/comment')) { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ comments: [{ id: '1', body: 'AI-REVIEW-VERDICT: ACCEPT sha=abcdef0123456789abcdef0123456789abcdef01 dispatch=ctx_abc task=task_abc run=run_abc', author: { accountId: 'gate123' } }] })); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ fields: { summary: 'Test issue', status: { name: 'To Do' }, labels: ['project-test', 'review', 'ai-ready'] } }));
+    });
+    const port = srv.address().port;
+    const env = { ...envForCli(dir, port, stubPath), JIRA_CREDENTIALS_FILE: writeCredsFile(jiraDir, 'http://127.0.0.1:' + port), COORDINATOR_STATE_DIR: sd };
+    try {
+      const r = await runSpawn(CLI, ['--project', 'KAN', '--issue', 'KAN-1', '--repo', 'Riniro/test', '--adopt-existing'], env, 10000);
+      assert.strictEqual(r.status, 6, 'expected exit code 6 (source_unavailable) when gh api -i returns no status line');
+      const out = JSON.parse(r.stdout);
+      assert.strictEqual(out.reason, 'source_unavailable');
+      assert.strictEqual(out.state, 'source_unavailable');
+    } finally {
+      await srv.close();
+      cleanup(dir); cleanup(jiraDir); cleanup(sd);
+    }
+  });
+
+  // T2: headers present, link absent → normal single-page success, no pagination error.
+  // This is a negative test: ensure the fix for T1 doesn't break the happy path.
+  test('T2: headers parsed, link absent → success (no missing-pagination error)', async () => {
+    const gh = mkTempDir('kan25-t2');
+    const stateFile = path.join(gh, 'gh-state.json');
+    const logPath = path.join(gh, 'gh-argv.jsonl');
+    // Single page, no rel="next" — the key test: headers read, no link = clean stop.
+    fs.writeFileSync(stateFile, JSON.stringify({ prState: 'OPEN', checkRuns: { total_count: 2, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' }, { name: 'Tests (windows-latest)', status: 'completed', conclusion: 'success' }] } }));
+    fs.writeFileSync(path.join(gh, 'gh.js'), [
+      'var fs = require("fs");',
+      'var st = JSON.parse(fs.readFileSync(process.env.GH_STATE_FILE, "utf8"));',
+      'var a = process.argv.slice(2);',
+      'var printHeaders = a.includes("-i") || a.includes("--include");',
+      'if (a[0] === "pr" && a[1] === "list") {',
+      '  process.stdout.write(JSON.stringify([{ number: 42, state: st.prState, title: "[KAN-1] Fix bug", url: "https://gh.test/Riniro/test/pull/42" }]));',
+      '} else if (a[0] === "pr" && a[1] === "view") {',
+      '  process.stdout.write(JSON.stringify({ number: 42, state: st.prState, headRefOid: "abcdef0123456789abcdef0123456789abcdef01", statusCheckRollup: null }));',
+      '} else if (a[0] === "api") {',
+      '  var body = JSON.stringify({ total_count: st.checkRuns.total_count, check_runs: st.checkRuns.check_runs });',
+      '  if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      '  process.stdout.write(body + "\\n");',
+      '} else {',
+      '  process.stdout.write("[]");',
+      '}',
+      'process.exit(0);',
+    ].join(''));
+
+    const jira = { labels: ['project-test', 'review', 'ai-ready'], comments: [] };
+    const { server: srv, close: cs } = await startServer(async (req, res) => {
+      if (req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (req.url.endsWith('/myself')) { res.end(JSON.stringify({ accountId: 'gate123' })); return; }
+        if (req.url.endsWith('/comment')) { res.end(JSON.stringify({ comments: [{ id: '1', body: 'AI-REVIEW-VERDICT: ACCEPT sha=abcdef0123456789abcdef0123456789abcdef01 dispatch=ctx_abc task=task_abc run=run_abc', author: { accountId: 'gate123' } }] })); return; }
+        res.end(JSON.stringify({ fields: { summary: 'Test issue', status: { name: 'To Do' }, labels: jira.labels } }));
+        return;
+      }
+      const body = await drainBody(req);
+      if (req.method === 'PUT') {
+        try { jira.labels = JSON.parse(body).fields.labels; } catch { /* keep */ }
+        res.writeHead(204); res.end(); return;
+      }
+      res.writeHead(200); res.end();
+    });
+    const port = srv.address().port;
+    const env = { ...envForCli(gh, port, path.join(gh, 'gh.js')), GH_STATE_FILE: stateFile, GH_ARGV_LOG: logPath };
+    try {
+      const r = await runSpawn(CLI, ['--project', 'KAN', '--issue', 'KAN-1', '--repo', 'Riniro/test', '--adopt-existing'], env, 10000);
+      assert.strictEqual(r.status, 4, 'OPEN PR with green CI + ACCEPT → awaiting_merge');
+      const out = JSON.parse(r.stdout);
+      assert.strictEqual(out.state, 'awaiting_merge');
+    } finally {
+      await cs();
+      cleanup(gh);
+    }
   });
 });

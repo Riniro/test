@@ -281,6 +281,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"OPEN","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":null,"mergeCommit":null})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] })+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -325,6 +326,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"OPEN","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":null,"mergeCommit":null})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] })+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -372,6 +374,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -566,6 +569,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"'+ new Date(Date.now() - 5 * 60000).toISOString() +'","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"status":"in_progress"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -624,6 +628,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"name":"Tests (windows-latest)","status":"completed","conclusion":"failure"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -676,6 +681,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2020-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"status":"in_progress"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -734,6 +740,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] })+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -792,6 +799,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 0, check_runs: [] })+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -854,6 +862,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"id":1001,"name":"Tests (windows-latest)","status":"completed","conclusion":"failure"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -946,6 +955,7 @@ describe('CLI process tests', () => {
         '} else if (a.includes("pr view")) {',
         '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
         '} else if (a.includes("check-runs")) {',
+        '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
         '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"id":1001,"name":"Tests (windows-latest)","status":"completed","conclusion":"failure"}]})+ "\\n");',
         '} else {',
         '  process.stdout.write("[]"+ "\\n");',
@@ -992,6 +1002,7 @@ describe('CLI process tests', () => {
         '} else if (a.includes("pr view")) {',
         '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
         '} else if (a.includes("check-runs")) {',
+        '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
         '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"id":1002,"name":"Tests (windows-latest)","status":"completed","conclusion":"failure"}]})+ "\\n");',
         '} else {',
         '  process.stdout.write("[]"+ "\\n");',
@@ -1066,6 +1077,7 @@ describe('CLI process tests', () => {
         '} else if (a.includes("pr view")) {',
         '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
         '} else if (a.includes("check-runs")) {',
+        '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
         '  process.stdout.write(JSON.stringify({ total_count: 1, check_runs: [{"id":1001,"name":"Tests (windows-latest)","status":"completed","conclusion":"failure"}]})+ "\\n");',
         '} else {',
         '  process.stdout.write("[]"+ "\\n");',
@@ -1132,6 +1144,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -1270,6 +1283,7 @@ describe('CLI process tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [',
       '    {"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success","completed_at":"2024-01-01T00:00:00Z"},',
       '    {"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"failure","completed_at":"2024-01-02T00:00:00Z"},',
@@ -1329,6 +1343,7 @@ describe('queue priority matrix', () => {
       '  const key = a[a.indexOf("--search") + 1];',
       '  process.stdout.write(JSON.stringify(prs[key] || []));',
       '} else if (a[0] === "api") {',
+      '  if (a.indexOf("-i") > -1) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{ name: "Tests (ubuntu-latest)", status: "completed", conclusion: "success" }, { name: "Tests (windows-latest)", status: "completed", conclusion: "success" }] }));',
       '} else {',
       '  process.stdout.write("[]");',
@@ -2024,6 +2039,7 @@ describe('KAN-14 real-gh regression tests', () => {
     '} else if (a.includes("pr view")) {',
     '  process.stdout.write(JSON.stringify({"number":15,"state":"MERGED","title":"[KAN-16] add a zero-duration formatDuration example","url":"https://gh.test/Riniro/test/pull/15","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2026-11-25T01:09:30Z","mergeCommit":{"oid":"ec6918dbbc300e9de4676823f6d17e99e778fe23"}})+ "\\n");',
     '} else if (a.includes("check-runs")) {',
+    '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
     '  process.stdout.write(JSON.stringify({"total_count":2,"check_runs":[{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
     '} else {',
     '  process.stdout.write("[]"+ "\\n");',
@@ -2069,6 +2085,7 @@ describe('KAN-14 real-gh regression tests', () => {
       '} else if (a.includes("pr view")) {',
       '  process.stdout.write(JSON.stringify({"number":15,"state":"MERGED","title":"[KAN-16] add a zero-duration formatDuration example","url":"https://gh.test/Riniro/test/pull/15","baseRefName":"master","headRepository":{"nameWithOwner":"fork-owner/test"},"mergedAt":"2026-11-25T01:09:30Z","mergeCommit":{"oid":"ec6918dbbc300e9de4676823f6d17e99e778fe23"}})+ "\\n");',
       '} else if (a.includes("check-runs")) {',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -2102,6 +2119,7 @@ describe('KAN-14 real-gh regression tests', () => {
       '} else if (a.includes("check-runs")) {',
       '  shaCaptured.push(a);',
       '  fs.writeFileSync(' + JSON.stringify(capturePath) + ', JSON.stringify(shaCaptured));',
+      '  if (a.includes("-i")) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
       '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
       '} else {',
       '  process.stdout.write("[]"+ "\\n");',
@@ -2185,6 +2203,61 @@ describe('KAN-14 real-gh regression tests', () => {
     } finally {
       await close();
       cleanup(jiraDir); cleanup(sd); cleanup(dir);
+    }
+  });
+});
+
+// ==========================================================================
+// KAN-25: T3 — merged PR with no status line in check-runs response → unavailable
+// ==========================================================================
+
+describe('KAN-25: T3 pickup no status line', () => {
+  test('T3: merged PR, response without status line → unavailable, closing not resolved', async () => {
+    const ghStubDir = mkTempDir('pick-ghT3');
+    const stubPath = path.join(ghStubDir, 'gh.js');
+    // Stub mimics gh api output WITHOUT HTTP status line — the defect scenario.
+    fs.writeFileSync(stubPath, [
+      'const a=process.argv.slice(2).join(" ");',
+      'if (a.includes("pr list")) {',
+      '  process.stdout.write(JSON.stringify([{"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}}])+ "\\n");',
+      '} else if (a.includes("pr view")) {',
+      '  process.stdout.write(JSON.stringify({"number":42,"state":"MERGED","title":"[KAN-14] Add pickup check","url":"https://gh.test/Riniro/test/pull/42","baseRefName":"master","headRepository":{"nameWithOwner":"Riniro/test"},"mergedAt":"2024-01-01T00:00:00Z","mergeCommit":{"oid":"abc123"}})+ "\\n");',
+      '} else if (a.includes("check-runs")) {',
+      '  process.stdout.write(JSON.stringify({ total_count: 2, check_runs: [{"name":"Tests (ubuntu-latest)","status":"completed","conclusion":"success"},{"name":"Tests (windows-latest)","status":"completed","conclusion":"success"}]})+ "\\n");',
+      '} else {',
+      '  process.stdout.write("[]"+ "\\n");',
+      '}',
+      'process.exit(0);',
+    ].join('\n'));
+
+    const jiraDir = mkTempDir('pick-T3j');
+    const sd = mkTempDir('pick-T3s');
+    const { server: srv, close: cs } = await startServer((req, res) => {
+      if (noInReviewFixture(req, res)) return;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        issues: [{ key: 'KAN-14', fields: { summary: 'Add pickup check', labels: ['project-test', 'ai-awaiting-merge'] } }],
+      }));
+    });
+    const port = srv.address().port;
+    const credPath = writeCredsFile(jiraDir, `http://127.0.0.1:${port}`);
+    const env = {
+      ...process.env,
+      JIRA_CREDENTIALS_FILE: credPath,
+      COORDINATOR_STATE_DIR: sd,
+      PICKUP_GH_EXEC: stubPath,
+      PICKUP_GH_PREFIX_ARGS_JSON: JSON.stringify([process.execPath]),
+    };
+    try {
+      const r = await runSpawn(CLI, ['--project', 'KAN', '--repo', 'Riniro/test'], env, 10000);
+      assert.strictEqual(r.status, 4, 'unavailable source → code 4');
+      const out = JSON.parse(r.stdout);
+      assert.strictEqual(out.reason, 'unavailable');
+      // closing should NOT be resolved — the mandatory check-runs source failed.
+      assert.strictEqual(out.work, false, 'work must be false when CI source is unavailable');
+    } finally {
+      await cs();
+      cleanup(jiraDir); cleanup(sd); cleanup(ghStubDir);
     }
   });
 });
