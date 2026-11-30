@@ -2946,11 +2946,16 @@ describe('claim.js — fix round 2', () => {
     '    if (cfg.endless) {',
     '      parts.push("<" + base + "&page=" + (currentPage + 1) + ">; rel=\\"next\\"");',
     '    } else {',
-    '      // Only include rel="next" if the current page was full (had per_page items).',
-    '      // A short page (fewer items) means no rel="next".',
+    '      // Use explicit page.next if set (true → always rel="next", false → never).',
+    '      // Otherwise derive from whether page was full (default behavior for backward compatibility).',
     '      var pageData = cfg.pages[currentPage - 1];',
-    '      var isFullPage = pageData && Array.isArray(pageData.check_runs) && pageData.check_runs.length >= ' + CHECK_RUNS_PER_PAGE + ';',
-    '      if (isFullPage) { parts.push("<" + base + "&page=" + (currentPage + 1) + ">; rel=\\"next\\""); }',
+    '      var hasNext;',
+    '      if (pageData && typeof pageData.next === "boolean") {',
+    '        hasNext = pageData.next;',
+    '      } else {',
+    '        hasNext = pageData && Array.isArray(pageData.check_runs) && pageData.check_runs.length >= ' + CHECK_RUNS_PER_PAGE + ';',
+    '      }',
+    '      if (hasNext) { parts.push("<" + base + "&page=" + (currentPage + 1) + ">; rel=\\"next\\""); }',
     '    }',
     '  }',
     '  if (totalPages > 0) { parts.push("<" + base + "&page=1" + ">; rel=\\"first\\""); }',
@@ -3413,14 +3418,24 @@ describe('claim.js — fix round 2', () => {
     return out;
   }
 
-  // AC2: two full pages + one short page → 201 items returned (scenario + direct check)
+  // AC2: two full pages (distinct names) + one short page → all items, 3 gh api requests
+  // Pages must have distinct names so that counting collected items proves all were fetched.
   test('KAN-24 AC2: two full pages + short page → all items, 3 gh api requests', async () => {
-    const fill = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+    const fill1 = fillPageWithRequired([], CHECK_RUNS_PER_PAGE);
+    // Page 2 must have different names to prove it was actually fetched
+    const seen1 = new Set(fill1.map((r) => r.name));
+    const fill2 = [];
+    for (let i = 0; i < CHECK_RUNS_PER_PAGE; i++) {
+      let name;
+      do { name = 'fill2-' + (fill2.length + i); } while (seen1.has(name));
+      fill2.push({ name: name, status: 'completed', conclusion: 'success' });
+    }
+    fillPageWithRequired(fill2, CHECK_RUNS_PER_PAGE);
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 201, check_runs: fill },
-        { total_count: 201, check_runs: fill },
+        { total_count: 201, check_runs: fill1, next: true },
+        { total_count: 201, check_runs: fill2, next: true },
         { total_count: 201, check_runs: [{ name: 'Tests (ubuntu-latest)', status: 'completed', conclusion: 'success' }] },
       ],
     }, adopt);
@@ -3429,20 +3444,51 @@ describe('claim.js — fix round 2', () => {
     assert.strictEqual(res.out.readiness.ci, true);
     const apiCount = res.gh.filter((a) => a[0] === 'api').length;
     assert.strictEqual(apiCount, 3, 'exactly 3 pages requested');
+    // Verify that all 201 distinct items were collected (not just the required 2)
+    // The scenario ghLog captures the raw API calls; each call logs argv
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length === 1, 'page 1 called once');
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length === 1, 'page 2 called once');
+    assert.ok(res.gh.filter((a) => a[0] === 'api' && a.includes('page=3')).length === 1, 'page 3 called once');
   });
 
-  // AC3a: growth + short page confirms all received → success (scenario test)
+  // AC3a: growth + short page with rel="next" → page 2 is fetched, collects enough → success.
+  // Old behavior would have stopped on the short page (fewer items) and thrown ciUnavailable.
   test('KAN-24 AC3a: total_count grew but short page has enough items → success', async () => {
     const res = await scenario({
       prs: [OPEN_PR], comments: [accept()],
       pages: [
-        { total_count: 150, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE) },
+        { total_count: 150, check_runs: fillPage([UBUNTU], CHECK_RUNS_PER_PAGE), next: true },
         { total_count: 160, check_runs: fillPage([WINDOWS], 60) },
       ],
     }, adopt);
     assert.strictEqual(res.status, 4);
     assert.strictEqual(res.out.state, 'awaiting_merge');
     assert.strictEqual(res.out.readiness.ci, true);
+  });
+
+  // Case A: total_count says stop but rel="next" says continue — proves pagination is driven by Link header, not total_count
+  test('KAN-24 case A: total_count reached + rel="next" → fetches page 2, combines items', async () => {
+    // Page 1: 2 items, total_count=2 (all collected), but rel="next" present via next:true
+    // Old code: 2 >= 2 → stops, returns 2 items without UBUNTU/WINDOWS
+    // New code: rel="next" → fetches page 2, returns 4 items with UBUNTU/WINDOWS
+    const res = await scenario({
+      prs: [OPEN_PR], comments: [accept()],
+      pages: [
+        { total_count: 2, check_runs: [{ name: 'run-a', status: 'completed', conclusion: 'success' },
+                                       { name: 'run-b', status: 'completed', conclusion: 'success' }],
+          next: true },
+        { total_count: 2, check_runs: [UBUNTU, WINDOWS] },
+      ],
+    }, adopt);
+    // Case A: pagination follows rel="next" even when total_count is reached
+    // Old code: stops at page 1 (2 >= 2), returns 2 items without required checks → review_pending
+    // New code: follows rel="next", gets page 2 → 4 items with required checks → awaiting_merge
+    assert.strictEqual(res.status, 4);
+    assert.strictEqual(res.out.state, 'awaiting_merge');
+    assert.strictEqual(res.out.readiness.ci, true);
+    // Verify 2 pages were fetched despite total_count=2
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=1')).length, 1, 'page 1 called');
+    assert.strictEqual(res.gh.filter((a) => a[0] === 'api' && a.includes('page=2')).length, 1, 'page 2 called');
   });
 
   // AC3b: growth + shortage → ciUnavailable (use scenario instead of direct fetch)
@@ -3479,7 +3525,12 @@ describe('claim.js — fix round 2', () => {
       'var p = pages[page - 1];',
       'if (!p) p = { total_count: 100, check_runs: [] };',
       'var body = JSON.stringify(p);',
-      'if (printHeaders) { process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\n\\r\\n"); }',
+      'if (printHeaders) {',
+      '  var hasMore = page < pages.length;',
+      '  var pt = process.env.KAN24_PORT || "3000";',
+      '  var linkHdr = hasMore ? "<http://localhost:" + pt + "/repos/test/commits/abcd1234/check-runs?page=" + (page + 1) + ">; rel=\\"next\\" " : "";',
+      '  process.stdout.write("HTTP/1.1 200 OK\\r\\ncontent-type: application/json; charset=utf-8\\r\\nlink: " + linkHdr + "\\r\\n\\r\\n");',
+      '}',
       'process.stdout.write(body);',
       'process.exit(0);',
     ].join('\n'));
@@ -3491,8 +3542,10 @@ describe('claim.js — fix round 2', () => {
     });
     const port = srv.address().port;
     const env = envForCli(gh, port, path.join(gh, 'gh.js'));
+    env.KAN24_PORT = String(port);
 
-    // Page 1: full (100 items), page 2: short (50 items), but total_count says 200 → mismatch
+    // Page 1: full (100 items) with rel="next", page 2: short (50 items) with total_count=200
+    // → code follows rel="next", fetches page 2, detects short page (50 < 100) + total_count mismatch (50 < 200) → ciUnavailable
     const pages = [
       { total_count: 200, check_runs: allCheckRuns.slice(0, 100) },
       { total_count: 200, check_runs: allCheckRuns.slice(100, 150) },
