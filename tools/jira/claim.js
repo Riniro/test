@@ -95,14 +95,18 @@ function ciUnavailable(why) {
  * Parse the response from `gh api -i` into separate headers object and body string.
  * `gh api -i` outputs headers (starting with "HTTP/"), then a blank line, then the JSON body.
  * When headers are absent (e.g. stubs that don't support -i), the entire stdout is the body.
+ * When the HTTP status line is missing entirely, we cannot reliably distinguish "no headers"
+ * from "headers with no link" — so we throw SOURCE_UNAVAILABLE.
  */
 function parseHeadersAndBody(stdout) {
   const lines = stdout.split('\n');
   const headers = {};
   let i = 0;
   // Check if the first non-empty line looks like an HTTP status line.
-  // If not, treat the entire output as the JSON body (backward compatibility with stubs).
+  // If not, treat the entire output as the JSON body.
+  let hasStatusLine = false;
   if (i < lines.length && /^HTTP\/\d\.\d\s+\d/.test(lines[i])) {
+    hasStatusLine = true;
     i++;
     // Parse header lines until blank line
     while (i < lines.length && lines[i].trim() !== '') {
@@ -115,11 +119,11 @@ function parseHeadersAndBody(stdout) {
     // Skip the blank line and join the rest as body
     const bodyStart = (i < lines.length && lines[i].trim() === '') ? i + 1 : i;
     const body = lines.slice(bodyStart).join('\n').trim();
-    return { headers, body };
+    return { headers, body, hasStatusLine: true };
   }
-  // No HTTP headers — entire output is the body
+  // No HTTP status line — entire output is the body
   const body = stdout.trim();
-  return { headers, body };
+  return { headers, body, hasStatusLine: false };
 }
 
 /**
@@ -155,7 +159,10 @@ export async function fetchCheckRunsForSha(sha, repo, env) {
       env
     );
     if (res.status !== 0) throw ciUnavailable('gh api failed');
-    const { headers, body } = parseHeadersAndBody(res.stdout || '');
+    const { headers, body, hasStatusLine } = parseHeadersAndBody(res.stdout || '');
+    // An entirely missing HTTP status line (e.g. pre-kb bug or custom stub) means we
+    // cannot reliably parse headers — treat it as a mandatory source failure.
+    if (hasStatusLine === false) throw ciUnavailable('response missing HTTP status line');
     if (!body) throw ciUnavailable('empty response');
     let data;
     try { data = JSON.parse(body); } catch { throw ciUnavailable('unreadable response'); }
